@@ -152,6 +152,15 @@ main{max-width:52rem;margin:0 auto;padding:18px 16px}
 .passage .lv{font-size:11.5px;background:var(--accent-soft);color:var(--accent);padding:2px 8px;border-radius:99px;
   display:inline-block;margin-bottom:8px;font-weight:700;letter-spacing:.04em}
 .passage .pd{font-size:13.5px;color:var(--ink-soft);margin-top:7px;display:block}
+.mic-test{margin:16px 0 4px}
+.mic-act{display:flex;justify-content:flex-end;margin-top:10px}
+.mic-act button{font-size:12.5px;padding:6px 12px}
+.mic-out{margin-top:10px;display:grid;gap:6px}
+.mic-out .ml{font-size:13.5px;line-height:1.65;color:var(--ink-soft);background:var(--panel);
+  border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+.mic-out .ml.good{color:#2F6B54;border-color:#BFDCCB;background:#F2FAF5}
+.mic-out .ml.bad{color:#A6342B;border-color:#EFC7C2;background:#FDF3F1}
+.mic-out .ml.warn{color:#8A6320;border-color:#EBD9B8;background:#FDF8EE}
 .passage{cursor:pointer}
 .passage .pmk{display:flex;justify-content:flex-end;margin-top:12px}
 .passage .pmk button{font-size:12.5px;padding:6px 12px}
@@ -437,7 +446,12 @@ main{max-width:52rem;margin:0 auto;padding:18px 16px}
   </div>
 
   <div class="kd-score" id="kdScore" style="display:none"></div>
-  <div class="hint" id="kdTip">点「开始跟读」后，浏览器会请求麦克风（第一次记得选「允许」）。读得对，词会往下走；读错了停在原地。整段打分选好后，读完停住 4 秒就自动出分，也可以按「停」。</div>
+  <div class="mic-test">
+    <button class="ghost" id="micTest">测一下麦克风</button>
+    <div class="mic-act"><button class="ghost" id="micCopy">复制这段</button></div>
+    <div class="mic-out" id="micOut"></div>
+  </div>
+  <div class="hint" id="kdTip">点「开始跟读」后，浏览器会请求麦克风（第一次记得选「允许」）。读得对，词会往下走；读错了停在原地。整段打分选好后，读完停住 4 秒就自动出分，也可以按「停」。打不了分，点下面「测一下麦克风」，它会告诉你卡在哪。</div>
 </section>
 
 <!-- ===== 命题说话 ===== -->
@@ -1153,6 +1167,74 @@ $("#kdScore").addEventListener("click",function(e){
   if(w) sayText(w,0.75);
 });
 
+var micBusy=false;
+$("#micTest").onclick=function(){
+  var out=$("#micOut");
+  if(micBusy){ toast("正在测，等它说完"); return; }
+  out.innerHTML="";
+  var add=function(t,k){
+    var d=document.createElement("div");
+    d.className="ml"+(k?(" "+k):"");
+    d.textContent=t;
+    out.appendChild(d);
+    return d;
+  };
+  var ua=navigator.userAgent;
+  var env = (inApp? "在 App 内置浏览器里" : "独立浏览器")
+    + " · " + (location.protocol==="https:"? "https" : "非 https")
+    + " · " + (/android/i.test(ua)?"安卓":(/iphone|ipad/i.test(ua)?"iPhone":"电脑"))
+    + (/(Edg|Edge)\//.test(ua)?" · Edge":(/Chrome\//.test(ua)?" · Chrome":(/Safari\//.test(ua)?" · Safari":"")));
+  add("环境：" + env);
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){
+    add("① 这个浏览器没有语音识别功能，打不了分。换 Chrome 或 Edge 打开这个网址。","bad");
+    return;
+  }
+  add("① 浏览器带语音识别，可以用。","good");
+  var line=add("② 正在开麦克风、连服务器…（若弹权限，选「允许」）");
+  micBusy=true;
+  var rec=new SR(), done=false;
+  rec.lang="en-US"; rec.continuous=false; rec.interimResults=true; rec.maxAlternatives=1;
+  function finish(t,k){
+    if(done) return;
+    done=true; micBusy=false;
+    line.className="ml "+(k||"");
+    line.textContent=t;
+    try{ rec.abort(); }catch(e){}
+  }
+  rec.onstart=function(){
+    if(!done){ line.className="ml"; line.textContent="② 麦克风开了，正在等服务器回话…"; }
+  };
+  rec.onresult=function(){ finish("③ 全通了：它听见了你读的英文，打分能用。","good"); };
+  rec.onerror=function(e){
+    if(e.error==="network") finish("③ 连不上识别服务器。国内网络访问 Google 常被挡，这台手机上打分用不了，先用「自己判分」。","bad");
+    else if(e.error==="not-allowed"||e.error==="service-not-allowed") finish("③ 麦克风被拒绝了。到浏览器网址设置里改成「允许」，再测一次。","bad");
+    else if(e.error==="audio-capture") finish("③ 麦克风能开，但系统没把它交给识别。换 Chrome 或 Edge 再试。","bad");
+    else if(e.error==="aborted") finish("③ 被打断了：多半是同时开了两个识别（跟读还没停），或者你连点了两下。先按「停」，再点一次就行。","warn");
+    else if(e.error==="no-speech") finish("③ 服务器连上了，但没听到声音。对着手机念一句英文再测。","warn");
+    else finish("③ 出错了："+e.error,"bad");
+  };
+  rec.onend=function(){ setTimeout(function(){ if(!done) finish("③ 没动静：系统把识别卡住了，换 Chrome 或 Edge 试试。","warn"); },600); };
+  try{ rec.start(); }catch(e){ finish("③ 启动失败："+(e.name||"未知"),"bad"); }
+  setTimeout(function(){ if(!done) finish("③ 八秒没有回应，基本就是连不上服务器。","warn"); },8000);
+};
+
+$("#micCopy").onclick=function(){
+  var t=$("#micOut").innerText.trim();
+  if(!t){ toast("先测一下"); return; }
+  var ok=function(){ toast("复制了，发给我就行"); };
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(ok).catch(function(){ fallbackCopy(t,ok); });
+  }else fallbackCopy(t,ok);
+};
+function fallbackCopy(t,cb){
+  var ta=document.createElement("textarea");
+  ta.value=t; ta.style.position="fixed"; ta.style.opacity="0";
+  document.body.appendChild(ta); ta.select();
+  try{ document.execCommand("copy"); cb(); }catch(e){ toast("复制不了，截图也行"); }
+  document.body.removeChild(ta);
+}
+
 $("#kdStart").onclick=function(){
   if(mode()==="passage"){ pgStart(); return; }
   if(!loadSentence(kdIdx)) return;
@@ -1193,8 +1275,8 @@ function syncKdUI(){
   $("#kdAgain").textContent = p?"整段重来":"重读这句";
   $("#kdStart").textContent = p?"开始打分":"开始跟读";
   $("#kdTip").textContent = p
-    ? "读完一整段，它按词对一遍，给一个分，把没听出来的词标红。分是机器听没听懂，不是发音分。"
-    : "点「开始跟读」后，浏览器会请求麦克风。读得对，词会往下走；读错了，它停在原地，告诉它听到了什么。";
+    ? "读完一整段，停住 4 秒自动出分，也可以按「停」。分是机器听没听懂，不是发音分。打不了分就点上面「测一下麦克风」。"
+    : "点「开始跟读」后，浏览器会请求麦克风（第一次选「允许」）。读对了往下走，读错了停在原地。打不了分就点上面「测一下麦克风」。";
 }
 $("#kdHear").onclick=function(){
   if(mode()==="passage"){
