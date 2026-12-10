@@ -152,6 +152,12 @@ main{max-width:52rem;margin:0 auto;padding:18px 16px}
 .passage .lv{font-size:11.5px;background:var(--accent-soft);color:var(--accent);padding:2px 8px;border-radius:99px;
   display:inline-block;margin-bottom:8px;font-weight:700;letter-spacing:.04em}
 .passage .pd{font-size:13.5px;color:var(--ink-soft);margin-top:7px;display:block}
+.passage{cursor:pointer}
+.passage .pmk{display:flex;justify-content:flex-end;margin-top:12px}
+.passage .pmk button{font-size:12.5px;padding:6px 12px}
+.passage.doneone{opacity:.8;padding:14px 16px}
+.lib-done{margin-top:14px;display:grid;gap:10px}
+.lib-done #libDoneList{display:grid;gap:10px}
 .passage .pz{font-family:var(--read);font-size:14px;color:var(--ink-soft);margin-top:9px;display:block;line-height:1.6;
   opacity:.85}
 
@@ -392,8 +398,9 @@ main{max-width:52rem;margin:0 auto;padding:18px 16px}
 
 <!-- ===== 短文 ===== -->
 <section class="view" id="view-lib">
-  <div class="hint" style="margin-top:0">点一篇，会打开到「读一段」并自动准备好，按朗读就行。</div>
+  <div class="hint" style="margin-top:0">一次只放 3 篇。读完一篇点「这篇读完了」，才会换进来一篇新的，不会在你还没读完的时候堆上来。</div>
   <div class="passages" id="passages"></div>
+  <div class="lib-done" id="libDone"></div>
 </section>
 
 <!-- ===== 跟读 ===== -->
@@ -430,7 +437,7 @@ main{max-width:52rem;margin:0 auto;padding:18px 16px}
   </div>
 
   <div class="kd-score" id="kdScore" style="display:none"></div>
-  <div class="hint" id="kdTip">点「开始跟读」后，浏览器会请求麦克风。读得对，词会往下走；读错了，它停在原地，告诉它听到了什么。</div>
+  <div class="hint" id="kdTip">点「开始跟读」后，浏览器会请求麦克风（第一次记得选「允许」）。读得对，词会往下走；读错了停在原地。整段打分选好后，读完停住 4 秒就自动出分，也可以按「停」。</div>
 </section>
 
 <!-- ===== 命题说话 ===== -->
@@ -607,7 +614,6 @@ var sayGen=0;
 function killSynth(){
   if(!synth) return;
   try{ synth.cancel(); }catch(e){}
-  setTimeout(function(){ try{ synth.cancel(); }catch(e){} },60);
 }
 function sayText(text,rate){
   if(!synth){ toast("这个浏览器不能朗读，换 Chrome 或 Edge 试试"); return; }
@@ -630,7 +636,7 @@ function sayText(text,rate){
     panicShow();
     try{ synth.speak(u); }catch(e){}
   }
-  setTimeout(step,70);
+  step();
 }
 
 /* ---------- 渲染 ---------- */
@@ -755,7 +761,7 @@ function speakNext(){
 
 $("#playBtn").onclick=function(){
   if(!synth){ toast("这个浏览器不能朗读"); return; }
-  if(speaking||paused||(synth&&(synth.speaking||synth.pending))){ stopSpeak(); toast("停了"); return; }
+  if(speaking||paused){ stopSpeak(); toast("停了"); return; }
   if(paused){ synth.resume(); paused=false; $("#playBtn").textContent="开始朗读"; return; }
   stopSpeak(); playFrom(0);
 };
@@ -1425,6 +1431,7 @@ function pgPrepare(){
   setJudge("准备好了就点「开始朗读打分」，一口气读到底，中间别停。","");
 }
 
+var pgLastTs=0, pgAutoId=null;
 function pgStart(){
   if(!pgTokens.length) pgPrepare();
   if(!pgTokens.length){ toast("先去「听读」放点英文"); return; }
@@ -1434,8 +1441,13 @@ function pgStart(){
   $("#kdBig").style.display="none";
   $("#kdLine").innerHTML=esc(rawBox.value.trim());
   $("#kdHeard").textContent="";
-  setJudge("在听了。读到句号不要停，接着读。","");
-  pgStartTs=Date.now();
+  setJudge("在听了。读到句号不要停，接着读；停住 4 秒会自动给分。","");
+  pgStartTs=Date.now(); pgLastTs=Date.now();
+  clearInterval(pgAutoId);
+  pgAutoId=setInterval(function(){
+    if(!pgActive){ clearInterval(pgAutoId); return; }
+    if(pgHeard.length && Date.now()-pgLastTs>4000){ clearInterval(pgAutoId); pgStop(); }
+  },500);
   pgStartRec();
 }
 
@@ -1456,6 +1468,7 @@ function pgStartRec(){
       pgHeard=pgHeard.concat(toks.slice(pgMerged));
       pgMerged=toks.length;
     }
+    if(toks.length) pgLastTs=Date.now();
     if(interim.trim()) $("#kdHeard").textContent="听到："+interim.trim();
     if(pgActive) $("#kdJudge").textContent="已经听到 "+pgHeard.length+" / "+pgTokens.length+" 个词";
   };
@@ -1472,6 +1485,7 @@ function pgStartRec(){
 
 function pgStop(){
   pgActive=false;
+  clearInterval(pgAutoId);
   if(pgRec){ try{ pgRec.abort(); }catch(e){} pgRec=null; }
   var secs=Math.max(1,Math.round((Date.now()-(pgStartTs||Date.now()))/1000));
   pgScore(pgHeard, secs);
@@ -1554,7 +1568,7 @@ function pgScore(heard, secs){
 
   setJudge(pct>=85?"读完了，不错。":"读完了，看看哪里漏了。","good");
 
-  if(pct>=60) addPlant();
+  if(pct>=60){ addPlant(); libAutoDone(); }
   pgLog.push({d:today(), p:pct, w:target.length});
   if(pgLog.length>200) pgLog=pgLog.slice(-200);
   save(K_PG,pgLog);
@@ -1772,35 +1786,137 @@ var PASSAGES=[
     txt:"Every night your body does quiet work.\n\nYour heart slows down. Your breathing becomes deep. Your brain sorts what you learned during the day. It keeps some of it and lets the rest go.\n\nWhen you sleep badly, this work is not finished. You feel slow in the morning. Small things feel heavy.\n\nYou do not need to fix your whole life tonight. One earlier hour is enough to start."
   },
   {
+    lv:"入门 · 95 词", t:"The Two Minute Rule",
+    d:"不想开始的时候读这篇，它说的就是你。",
+    txt:"Most people wait to feel ready. That feeling rarely comes.\n\nA better trick is to promise yourself two minutes. Not an hour. Two minutes of the thing you keep avoiding. Open the book. Read one page. Say one sentence out loud.\n\nTwo minutes is small enough that your brain stops arguing. And once you have started, stopping is the harder choice. The page is already open. The sentence is half said.\n\nThe goal is not to do more. It is to make starting cheap."
+  },
+  {
+    lv:"入门 · 100 词", t:"The Umbrella Seller",
+    d:"一个小故事，最后一句有点意思。",
+    txt:"Every morning an old woman sets up her umbrellas on the corner. Twelve of them, all colors.\n\nWhen it rains, she sells six before noon. When the sun is out, she sells nothing, and she sits there anyway, reading a newspaper with a pencil in her hand.\n\nA young man once asked her why she bothers on sunny days. She said those are the days when people look at the colors. They remember her corner when the rain comes.\n\nShe was not selling umbrellas that day. She was being remembered."
+  },
+  {
+    lv:"入门 · 110 词", t:"The Kitchen at Night",
+    d:"夜里醒着的那种感觉，很短的句子。",
+    txt:"At night the kitchen sounds different.\n\nThe fridge hums. A tap drips once every few seconds. Outside, a car goes by and the light slides across the wall.\n\nSomeone gets up, opens the fridge, and stands there in the cold light, not hungry. Just awake. This is a very common thing, though nobody talks about it.\n\nThey drink a glass of water, look out of the window, and go back to bed. Nothing is solved. Nothing needs to be.\n\nMost nights are not chapters. They are pages with very little writing on them."
+  },
+  {
     lv:"进阶 · 130 词", t:"Learning a Language as an Adult",
     d:"稍长一点，有从句，但意思清楚。",
     txt:"Children learn languages without trying. Adults usually cannot. We read a sentence, forget the first half, and read it again.\n\nThis is not a sign of a weak mind. It is a sign that the brain is doing more work at once: meaning, grammar, sound, and memory.\n\nSo the useful question is not how fast you learn. It is how often you come back. Ten minutes every day beats two hours once a week, because the brain remembers what it meets again.\n\nThe people who learn best are not the fastest readers. They are the ones who keep showing up without drama."
   },
   {
+    lv:"进阶 · 130 词", t:"On Saying Less",
+    d:"怎么用很短的句子把英文说好，实用。",
+    txt:"When I was younger I thought speaking well meant filling the silence fast. I prepared sentences in my head while the other person was still talking.\n\nIt took years to notice that the people I liked most were the ones who left gaps. They asked one question and then waited. They let a thought finish.\n\nIn English this is easier than it sounds. You only need three habits: ask a short question, keep your answer under two sentences, and stop. If the other person wants more, they will ask.\n\nThe silence is not empty. It is where the other person decides to keep talking to you."
+  },
+  {
+    lv:"进阶 · 130 词", t:"The Man Who Fixed Clocks",
+    d:"一间修表铺，读到最后有点闷。",
+    txt:"He had a shop the width of a door, with a hundred clocks inside, all ticking out of step.\n\nPeople brought him things that had stopped: a clock from a house that was sold, a watch from a father who had died, a kitchen timer that had never worked properly.\n\nHe never asked why they kept these things. He only asked when they stopped, as if the date mattered.\n\nOnce a woman said, it stopped the week my husband left. He nodded and wrote it down.\n\nWhen he died, the shop stayed closed for a month. Then someone opened it again. The clocks were all running."
+  },
+  {
     lv:"进阶 · 140 词", t:"A Letter That Was Never Sent",
     d:"一段小小的小说开头，没有生词，但味道很足。",
     txt:"She found the letter in a book she had not opened for years.\n\nIt was written in blue ink, in her own hand, at seventeen. The paper had turned the color of weak tea. She read the first line and put it down.\n\nOutside, the rain had stopped. Someone was laughing in the street. She thought about the girl who wrote it, and how sure she had been about so many things that did not happen.\n\nShe did not throw it away. She put it back between the pages, closed the book, and put the book back on the shelf.\n\nSome letters are not for sending. They are for finding."
+  },
+  {
+    lv:"进阶 · 140 词", t:"Why We Forget Names",
+    d:"记不住人名的原因，还有很便宜的办法。",
+    txt:"You meet someone. They say their name. Ten seconds later it is gone.\n\nThis is not a memory problem. It is an attention problem. When a name arrives, you are usually busy thinking about what to say next, so the name never gets stored.\n\nThere is a cheap fix. Repeat the name out loud once, in a full sentence: Nice to meet you, Sarah. Then use it once more before you leave. Two times is enough for most people.\n\nIf you forget anyway, say so early. I am sorry, your name has gone. People forgive that in the first minute. They do not forgive it in the third week."
   }
 ];
 
-function renderLib(){
+
+var K_LIB="en.reader.lib.v1";
+var libState=load(K_LIB,{open:[0,1,2],done:[]});
+
+function libPool(){
+  var out=[];
+  PASSAGES.forEach(function(_,i){
+    if(libState.open.indexOf(i)<0 && libState.done.indexOf(i)<0) out.push(i);
+  });
+  return out;
+}
+
+function libOpen(i){
+  var p=PASSAGES[i];
+  if(!p) return;
+  rawBox.value=p.txt;
+  go("read");
+  renderText();
+  toast("已放好，点「开始朗读」");
+}
+
+function libMarkDone(i){
+  if(libState.done.indexOf(i)<0) libState.done.push(i);
+  var k=libState.open.indexOf(i);
+  if(k>=0) libState.open.splice(k,1);
+  var pool=libPool();
+  if(pool.length){
+    libState.open.push(pool[0]);
+    toast("这篇读完了，换进来一篇新的");
+  }else{
+    toast("这批都读完了。想加新的，跟我说一句");
+  }
+  save(K_LIB,libState);
+  renderLib(true);
+}
+
+function libAutoDone(){
+  var t=rawBox.value.trim();
+  for(var i=0;i<PASSAGES.length;i++){
+    if(PASSAGES[i].txt.trim()===t && libState.open.indexOf(i)>=0){ libMarkDone(i); return; }
+  }
+}
+
+function renderLib(force){
   var box=$("#passages");
-  if(box.childElementCount) return;
-  PASSAGES.forEach(function(p,i){
-    var b=document.createElement("button");
-    b.className="passage";
-    b.innerHTML='<span class="lv">'+esc(p.lv)+'</span>'
+  if(box.childElementCount && !force) return;
+  box.innerHTML="";
+  libState.open.forEach(function(i){
+    var p=PASSAGES[i];
+    if(!p) return;
+    var d=document.createElement("div");
+    d.className="passage";
+    d.innerHTML='<span class="lv">'+esc(p.lv)+'</span>'
       +'<span class="pt">'+esc(p.t)+'</span>'
       +'<span class="pd">'+esc(p.d)+'</span>'
-      +'<span class="pz">'+esc(p.txt.split("\n")[0])+'</span>';
-    b.onclick=function(){
-      rawBox.value=p.txt;
-      go("read");
-      renderText();
-      toast("已放好，点「开始朗读」");
+      +'<span class="pz">'+esc(p.txt.split("\n")[0])+'</span>'
+      +'<span class="pmk"><button class="ghost">这篇读完了</button></span>';
+    d.onclick=function(e){ if(e.target.closest(".pmk")) return; libOpen(i); };
+    d.querySelector(".pmk button").onclick=function(e){
+      e.stopPropagation();
+      libMarkDone(i);
     };
-    box.appendChild(b);
+    box.appendChild(d);
   });
+  if(!libState.open.length){
+    var e=document.createElement("div");
+    e.className="empty";
+    e.textContent="这一批读完了。想加新的短文，跟我说一声就行。";
+    box.appendChild(e);
+  }
+  var dn=$("#libDone");
+  if(dn){
+    dn.innerHTML = libState.done.length
+      ? '<button class="ghost" id="libDoneBtn">已读完 '+libState.done.length+' 篇，点开看</button><div id="libDoneList" style="display:none"></div>'
+      : "";
+    if(libState.done.length){
+      var list=$("#libDoneList");
+      libState.done.forEach(function(i){
+        var b=document.createElement("button");
+        b.className="passage doneone";
+        b.innerHTML='<span class="pt">'+esc(PASSAGES[i].t)+'</span><span class="pd">再读一遍</span>';
+        b.onclick=function(){ libOpen(i); };
+        list.appendChild(b);
+      });
+      $("#libDoneBtn").onclick=function(){
+        var l=$("#libDoneList");
+        l.style.display = l.style.display==="none" ? "grid" : "none";
+      };
+    }
+  }
 }
 
 /* ---------- 首页 ---------- */
