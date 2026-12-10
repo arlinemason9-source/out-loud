@@ -160,6 +160,15 @@ main{max-width:52rem;margin:0 auto;padding:18px 16px}
   background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:99px;font-size:14px;z-index:90;transition:.25s}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 
+/* 全局停止键：任何朗读进行时浮在屏幕下方 */
+.panic{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));
+  transform:translate(-50%,26px);opacity:0;pointer-events:none;z-index:120;
+  border:none;border-radius:99px;background:#C0392B;color:#fff;
+  font-family:inherit;font-weight:700;font-size:18px;letter-spacing:.5px;
+  padding:15px 34px;box-shadow:0 10px 26px rgba(0,0,0,.26);transition:.2s}
+.panic.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.panic:active{transform:translate(-50%,3px) scale(.97)}
+
 /* ===== 花园 ===== */
 .garden-wrap{
   background:var(--panel);border:1px solid var(--line);border-radius:16px;
@@ -282,10 +291,10 @@ main{max-width:52rem;margin:0 auto;padding:18px 16px}
   <div class="brand">Out Loud<small>read it out loud</small></div>
   <nav class="nav">
     <button data-go="home" class="on">首页</button>
-    <button data-go="read">听读</button>
+    <button data-go="read">听</button>
     <button data-go="words">句子本</button>
-    <button data-go="follow">朗读打分</button>
-    <button data-go="speak">自由说</button>
+    <button data-go="follow">读</button>
+    <button data-go="speak">说</button>
     <button data-go="lib">短文</button>
   </nav>
   <div class="tools">
@@ -314,9 +323,9 @@ main{max-width:52rem;margin:0 auto;padding:18px 16px}
   </div>
   <div class="big-cards">
     <button class="card" id="oneLineBtn">
-      <span class="t">只读一句，三十秒</span>
-      <span class="d">点一下就开始读，读完这一句就算今天做了。不欠账。</span>
-      <span class="badge">最省力的入口</span>
+      <span class="t">先听一句，不用开口</span>
+      <span class="d">点一下它就读一句，听完就算今天到过场。不欠账，还会长两片叶子。</span>
+      <span class="badge">最省力</span>
     </button>
     <button class="card" data-go="read">
       <span class="t">粘一段英文来读</span>
@@ -343,11 +352,12 @@ main{max-width:52rem;margin:0 auto;padding:18px 16px}
       <span class="d">四篇现成的，长短不一，点开就能读。</span>
     </button>
   </div>
-  <div class="tip">第一次用：点「读一段」，再点「放段示例」，先听听是什么感觉。</div>
+  <div class="tip">听两句长一片叶子；<b>自己开口</b>才开花：跟读完一句、整段过 60 分、说满一段，各长一株。花每满 7 株掉一张卡片。</div>
 </section>
 
 <!-- ===== 读一段 ===== -->
 <section class="view" id="view-read">
+  <div class="hint" style="margin:0 0 12px">这一页是<b>让它读给你听</b>：点哪个词就读哪个词，你不用开口。每听两句，花园里长一片叶子。想自己开口，点上面的「读」。</div>
   <textarea id="rawText" rows="5" placeholder="把任何英文粘进来。"></textarea>
   <div class="field-row">
     <button class="primary" id="playBtn">开始朗读</button>
@@ -514,6 +524,7 @@ main{max-width:52rem;margin:0 auto;padding:18px 16px}
 </div>
 
 <div class="toast" id="toast"></div>
+<button class="panic" id="panicBtn">■ 停</button>
 
 <script>
 (function(){
@@ -592,13 +603,34 @@ function pickVoice(){
 }
 if(synth){ pickVoice(); synth.onvoiceschanged=function(){ pickVoice(); }; }
 
+var sayGen=0;
+function killSynth(){
+  if(!synth) return;
+  try{ synth.cancel(); }catch(e){}
+  setTimeout(function(){ try{ synth.cancel(); }catch(e){} },60);
+}
 function sayText(text,rate){
   if(!synth){ toast("这个浏览器不能朗读，换 Chrome 或 Edge 试试"); return; }
-  var u=new SpeechSynthesisUtterance(text);
-  u.lang=(voice&&voice.lang)||"en-US";
-  if(voice) u.voice=voice;
-  u.rate=rate||1;
-  synth.speak(u);
+  var body=(text||"").trim();
+  if(!body) return;
+  sayGen++;
+  var my=sayGen;
+  killSynth();
+  var segs=body.length>140 ? body.split(/(?<=[.!?])\s+/).filter(Boolean) : [body];
+  var i=0;
+  function step(){
+    if(my!==sayGen) return;
+    if(i>=segs.length) return;
+    var u=new SpeechSynthesisUtterance(segs[i++]);
+    u.lang=(voice&&voice.lang)||"en-US";
+    if(voice) u.voice=voice;
+    u.rate=rate||1;
+    u.onend=step;
+    u.onerror=function(){};
+    panicShow();
+    try{ synth.speak(u); }catch(e){}
+  }
+  setTimeout(step,70);
 }
 
 /* ---------- 渲染 ---------- */
@@ -661,11 +693,13 @@ rawBox.addEventListener("input",function(){
 });
 
 /* ---------- 朗读 ---------- */
-var queue=[], qIndex=0, speaking=false, paused=false;
+var queue=[], qIndex=0, speaking=false, paused=false, heardN=0;
 
 function stopSpeak(){
   speaking=false; paused=false;
-  if(synth) synth.cancel();
+  sayGen++;
+  killSynth();
+  panicHide();
   queue=[]; qIndex=0;
   reader.classList.remove("on-air");
   $$(".w.cur").forEach(function(e){ e.classList.remove("cur"); });
@@ -678,6 +712,8 @@ function playFrom(i){
   queue=sentences.slice(i||0);
   qIndex=0; speaking=true; paused=false;
   reader.classList.add("on-air");
+  $("#playBtn").textContent="停下来";
+  panicShow();
   speakNext();
 }
 
@@ -709,7 +745,8 @@ function speakNext(){
   function next(){
     if(last) last.classList.remove("cur");
     if(!speaking) return;
-    addPlant();
+    heardN++;
+    if(heardN%2===0) addLeaf();
     qIndex++; speakNext();
   }
   u.onend=next; u.onerror=next;
@@ -718,6 +755,7 @@ function speakNext(){
 
 $("#playBtn").onclick=function(){
   if(!synth){ toast("这个浏览器不能朗读"); return; }
+  if(speaking||paused||(synth&&(synth.speaking||synth.pending))){ stopSpeak(); toast("停了"); return; }
   if(paused){ synth.resume(); paused=false; $("#playBtn").textContent="开始朗读"; return; }
   stopSpeak(); playFrom(0);
 };
@@ -727,6 +765,22 @@ $("#pauseBtn").onclick=function(){
   else{ synth.pause(); paused=true; toast("暂停了，再点一下继续"); }
 };
 $("#stopBtn").onclick=stopSpeak;
+
+/* 任何地方在朗读，底部就浮出一个大「停」 */
+var panicBtn=$("#panicBtn"), panicIdle=0;
+function panicShow(){ panicIdle=0; panicBtn.classList.add("on"); }
+function panicHide(){ panicIdle=99; panicBtn.classList.remove("on"); }
+setInterval(function(){
+  var on=!!(synth&&(synth.speaking||synth.pending));
+  if(on){ panicIdle=0; panicBtn.classList.add("on"); }
+  else{ panicIdle++; if(panicIdle>=3) panicBtn.classList.remove("on"); }
+},400);
+panicBtn.onclick=function(){
+  panicHide();
+  stopSpeak();
+  try{ if(synth&&synth.paused) synth.resume(); }catch(e){}
+  toast("停了");
+};
 $("#clearBtn").onclick=function(){ rawBox.value=""; reader.innerHTML=""; sentences=[]; stopSpeak(); };
 
 /* ---------- 点词 ---------- */
@@ -1194,6 +1248,18 @@ function mulberry(seed){
 
 function plantSVG(p){
   var r=mulberry(p.s), base=112;
+  if(p.leaf){
+    var hh=34+r()*12, lw=6.5+r()*2.5;
+    var o='<svg viewBox="0 0 40 116" xmlns="http://www.w3.org/2000/svg">';
+    o+='<path d="M20 '+base+' C '+(20-2+r()*4).toFixed(1)+' '+(base-hh*0.5).toFixed(1)+' '+(20-2+r()*4).toFixed(1)+' '+(base-hh*0.8).toFixed(1)+' 20 '+(base-hh).toFixed(1)+'" stroke="#8FB79A" stroke-width="2" fill="none" stroke-linecap="round"/>';
+    var lv=[[0.30,1,"#8FBF9C"],[0.52,-1,"#A6CDB2"],[0.74,1,"#B6D8BF"]];
+    for(var q=0;q<lv.length;q++){
+      var ly=(base-hh*lv[q][0]).toFixed(1), side=lv[q][1], lcx=(20+side*lw*0.92).toFixed(1);
+      o+='<ellipse cx="'+lcx+'" cy="'+ly+'" rx="'+lw.toFixed(1)+'" ry="3.4" transform="rotate('+(side*26)+' '+lcx+' '+ly+')" fill="'+lv[q][2]+'"/>';
+    }
+    o+='</svg>';
+    return o;
+  }
   var h=50+r()*50;
   var hue=[340,32,268,14,196,96][Math.floor(r()*6)];
   var leaves=2+Math.floor(r()*3);
@@ -1232,8 +1298,10 @@ function renderGarden(){
     });
   }
   var n=garden.plants.length;
+  var nf=garden.plants.filter(function(x){ return !x.leaf; }).length;
+  var nl=n-nf;
   $("#gardenCount").textContent = n
-    ? ("花园里 "+n+" 株"+ (n%7===0&&n>0 ? "" : ""))
+    ? ("花园 "+nf+" 花 · "+nl+" 叶")
     : "花园还是空的";
   $("#cardBtn").textContent="小卡片 "+garden.cards.length;
   $("#soundBtn").textContent = garden.sound? "🔈 开" : "🔈 关";
@@ -1257,6 +1325,13 @@ function pluck(rare){
   }catch(e){}
 }
 
+function addLeaf(){
+  garden.plants.push({s:Math.floor(Math.random()*1e9), r:false, leaf:true});
+  save(K_GARDEN,garden);
+  renderGarden();
+  pluck(false);
+}
+
 function addPlant(){
   var rare=Math.random()<0.09;
   garden.plants.push({s:Math.floor(Math.random()*1e9), r:rare});
@@ -1264,7 +1339,8 @@ function addPlant(){
   renderGarden();
   pluck(rare);
   if(rare) toast("开了一株少见的");
-  if(garden.plants.length%7===0) dropCard();
+  var fl=garden.plants.filter(function(x){ return !x.leaf; }).length;
+  if(fl%7===0) dropCard();
 }
 
 function dropCard(){
@@ -1478,6 +1554,7 @@ function pgScore(heard, secs){
 
   setJudge(pct>=85?"读完了，不错。":"读完了，看看哪里漏了。","good");
 
+  if(pct>=60) addPlant();
   pgLog.push({d:today(), p:pct, w:target.length});
   if(pgLog.length>200) pgLog=pgLog.slice(-200);
   save(K_PG,pgLog);
@@ -1616,6 +1693,8 @@ function renderSpResult(text, secs){
   var need=TOPICS[spIdx].need;
   var hit=need.map(function(n){ return {p:n.p, ok: t.indexOf(n.k)>=0}; });
   var wpm = secs>=8? Math.round(words.length/secs*60) : 0;
+
+  if(words.length>=25 && secs>=10) addPlant();
 
   var prev=speakLog.filter(function(r){ return r.t===spIdx; });
   var best=prev.length? Math.max.apply(null, prev.map(function(r){ return r.w; })) : 0;
