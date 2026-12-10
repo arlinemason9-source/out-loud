@@ -1,0 +1,25 @@
+Out Loud 上传到 GitHub Pages 的说明
+
+文件清单（全部放在仓库根目录，不要放子文件夹）：
+  index.html            主页，必须叫这个名字
+  manifest.webmanifest  让浏览器识别成 app
+  sw.js                 离线缓存
+  icon-192.png          图标
+  icon-512.png          图标
+  icon-180.png          iPhone 图标
+  icon-maskable-512.png 安卓自适应图标
+
+步骤：
+1. 注册 github.com（邮箱 + 密码 + 邮箱验证码）
+2. 右上角 + 号 → New repository
+   仓库名填 outloud，选 Public，别的都不用勾，点 Create repository
+3. 新仓库页面里点 "uploading an existing file"
+   把上面 7 个文件一起选中，拖进网页，等进度条走完，点 Commit changes
+4. 进 Settings → 左边栏 Pages
+   Source 选 Deploy from a branch
+   Branch 选 main，目录选 / (root)，点 Save
+5. 等 1 到 2 分钟，刷新这个页面，顶部会出现
+   Your site is live at https://你的用户名.github.io/outloud/
+6. 手机上用 Chrome 打开这个地址，就会出现「装到桌面」
+
+以后改内容：回到仓库，点 Add file → Upload files，覆盖上传 index.html 即可。
