@@ -152,7 +152,10 @@ main{max-width:52rem;margin:0 auto;padding:18px 16px}
 .passage .lv{font-size:11.5px;background:var(--accent-soft);color:var(--accent);padding:2px 8px;border-radius:99px;
   display:inline-block;margin-bottom:8px;font-weight:700;letter-spacing:.04em}
 .passage .pd{font-size:13.5px;color:var(--ink-soft);margin-top:7px;display:block}
-.mic-test{margin:16px 0 4px}
+.rec-box{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0 0}
+.rec-box #recAudio{width:100%;margin-top:6px}
+#recBtn.on{background:#C0392B;color:#fff;border-color:#C0392B}
+.mic-test{margin:14px 0 4px}
 .mic-act{display:flex;justify-content:flex-end;margin-top:10px}
 .mic-act button{font-size:12.5px;padding:6px 12px}
 .mic-out{margin-top:10px;display:grid;gap:6px}
@@ -446,6 +449,11 @@ main{max-width:52rem;margin:0 auto;padding:18px 16px}
   </div>
 
   <div class="kd-score" id="kdScore" style="display:none"></div>
+  <div class="rec-box">
+    <button class="ghost" id="recBtn">录一遍，听听自己</button>
+    <button class="ghost" id="recHear">跟原声比</button>
+    <audio id="recAudio" controls playsinline style="display:none"></audio>
+  </div>
   <div class="mic-test">
     <button class="ghost" id="micTest">测一下麦克风</button>
     <div class="mic-act"><button class="ghost" id="micCopy">复制这段</button></div>
@@ -1166,6 +1174,44 @@ $("#kdScore").addEventListener("click",function(e){
   var w=e.target.dataset.kdSay;
   if(w) sayText(w,0.75);
 });
+
+var recOn=false, mr=null, recChunks=[], recStream=null;
+$("#recBtn").onclick=function(){
+  if(recOn){ try{ mr.stop(); }catch(e){} return; }
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){
+    toast("这个浏览器不能录音，换 Chrome 或 Edge");
+    return;
+  }
+  navigator.mediaDevices.getUserMedia({audio:true}).then(function(st){
+    recStream=st; recChunks=[];
+    mr=new MediaRecorder(st);
+    mr.ondataavailable=function(e){ if(e.data&&e.data.size) recChunks.push(e.data); };
+    mr.onstop=function(){
+      recOn=false;
+      $("#recBtn").textContent="录一遍，听听自己";
+      $("#recBtn").classList.remove("on");
+      try{ st.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
+      var blob=new Blob(recChunks,{type:mr.mimeType||"audio/webm"});
+      var a=$("#recAudio");
+      a.src=URL.createObjectURL(blob);
+      a.style.display="block";
+      a.play().catch(function(){});
+      addLeaf();
+      toast("录完了，点播放听自己");
+    };
+    mr.start();
+    recOn=true;
+    $("#recBtn").textContent="停";
+    $("#recBtn").classList.add("on");
+  }).catch(function(e){
+    toast(e&&e.name==="NotAllowedError" ? "麦克风被拒绝了，去网址设置里改「允许」" : "开不了麦克风");
+  });
+};
+$("#recHear").onclick=function(){
+  if(mode()==="passage" && rawBox.value.trim()) sayText(rawBox.value.trim(),0.8);
+  else if(kdSentenceText) sayText(kdSentenceText,0.8);
+  else toast("先选一句");
+};
 
 var micBusy=false;
 $("#micTest").onclick=function(){
